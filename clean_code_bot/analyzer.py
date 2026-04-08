@@ -1,10 +1,30 @@
 """LLM integration: sends code to Groq API and parses the response."""
 
+import ssl
+
+import httpx
 from groq import Groq
 
 from clean_code_bot.prompts import SYSTEM_PROMPT, build_user_prompt
 
 DEFAULT_MODEL = "llama-3.3-70b-versatile"
+
+
+def _make_http_client() -> httpx.Client:
+    """Create an HTTP client with SSL configured for the current system.
+
+    Tries the default httpx SSL first. If that fails (common on macOS with
+    asdf/pyenv Python installs), falls back to an explicit SSL context
+    loaded from the system's default certificates.
+    """
+    try:
+        client = httpx.Client()
+        client.get("https://api.groq.com")
+        return client
+    except httpx.ConnectError:
+        ctx = ssl.create_default_context()
+        ctx.load_default_certs()
+        return httpx.Client(verify=ctx)
 
 
 def analyze_and_refactor(
@@ -15,7 +35,8 @@ def analyze_and_refactor(
     Returns a dict with 'analysis' (the CoT reasoning) and
     'refactored_code' (the final clean code).
     """
-    client = Groq(api_key=api_key)
+    http_client = _make_http_client()
+    client = Groq(api_key=api_key, http_client=http_client)
 
     user_message = build_user_prompt(code, file_extension)
 
